@@ -47,6 +47,9 @@ def args():
                     help="cache for intermediate EXR / cloud buffers / calibration")
     ap.add_argument("--skip-cycles", action="store_true")
     ap.add_argument("--skip-clouds", action="store_true")
+    ap.add_argument("--no-compose", action="store_true", help="render the passes only")
+    ap.add_argument("--compose-only", action="store_true",
+                    help="composite cached passes without building the scene (low memory)")
     ap.add_argument("--no-grove", action="store_true", help="hero trees only (fast previews)")
     ap.add_argument("--save-blend", default="")
     ap.add_argument("--tag", default="")
@@ -127,7 +130,7 @@ W0, H0 = 2000, 1500
 
 # Shot 1 - hero: recreates the reference photo (looking up, palms leaning in from lower left)
 HERO = Shot(1, "01_hero_palms_sky", (0.0, 0.0, 1.6), 100.0, 47.0, 26.0, (W0, H0), roll=-4.0,
-            cloud=dict(offx=-7700.0, offy=-5524.0, coverage=0.5, ci_amount=0.85))
+            cloud=dict(offx=-8600.0, offy=-3800.0, coverage=0.5, ci_amount=0.85))
 
 # crown targets for the hero composition: (u, v, distance, lean_deg, lean_az_deg, bow_deg, seed)
 HERO_TREES = [
@@ -771,9 +774,10 @@ def main():
     if A.cloud_map:
         cloud_map(calib, shots)
         return
-    mats = materials.palm_materials()
-    build_trees(scene, trees, shots, mats)
-    build_ground(scene)
+    if not A.compose_only:
+        mats = materials.palm_materials()
+        build_trees(scene, trees, shots, mats)
+        build_ground(scene)
     cd = bpy.data.cameras.new("Camera")
     cam = bpy.data.objects.new("Camera", cd)
     scene.collection.objects.link(cam)
@@ -789,6 +793,10 @@ def main():
         W, H = scene.render.resolution_x, scene.render.resolution_y
         base = os.path.join(A.work, shot.name + A.tag)
         exr = base + "_cycles.exr"
+        raw = base + "_clouds.raw"
+        if A.compose_only:
+            compose(scene, shot, exr, raw, W, H)
+            continue
         if not A.skip_cycles or not os.path.exists(exr):
             scene.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
             scene.render.image_settings.file_format = "OPEN_EXR_MULTILAYER"
@@ -801,10 +809,10 @@ def main():
         if A.contact or A.variants:
             contact_sheet(scene, shot, calib, exr, W, H)
             continue
-        raw = base + "_clouds.raw"
         if not A.skip_clouds or not os.path.exists(raw):
             render_clouds(shot, calib, W, H, raw)
-        compose(scene, shot, exr, raw, W, H)
+        if not A.no_compose:
+            compose(scene, shot, exr, raw, W, H)
 
 
 def contact_sheet(scene, shot, calib, exr, W, H):
